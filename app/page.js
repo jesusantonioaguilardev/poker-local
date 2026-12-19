@@ -4,6 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
 const STAGE_NAME = { hole: "las cartas", flop: "el flop", turn: "el turn", river: "el river" };
 
+// crypto.randomUUID() solo existe en https o localhost; por la IP de red (http) hay que generarlo a mano.
+function newToken() {
+  try { if (crypto.randomUUID) return crypto.randomUUID(); } catch {}
+  const b = new Uint8Array(16);
+  try { crypto.getRandomValues(b); } catch { for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256); }
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 function Card({ c, size = "", delay = 0 }) {
   if (!c || c === "??") return <div className={`card back ${size}`} style={{ animationDelay: delay + "ms" }} />;
   const red = c[1] === "h" || c[1] === "d";
@@ -24,15 +34,20 @@ function useGame() {
   const send = useCallback((m) => { if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(m)); }, []);
   const join = useCallback((name) => {
     let token = localStorage.getItem("poker-token");
-    if (!token) { token = crypto.randomUUID(); localStorage.setItem("poker-token", token); }
-    localStorage.setItem("poker-name", name); localStorage.setItem("poker-joined", "1");
+    try {
+      if (!token) { token = newToken(); localStorage.setItem("poker-token", token); }
+      localStorage.setItem("poker-name", name); localStorage.setItem("poker-joined", "1");
+    } catch { /* navegación privada sin almacenamiento: se juega igual, sin reconexión automática */ token = token || newToken(); }
+    if (ws.current?.readyState !== 1) { setErr("Sin conexión con la mesa, espera un momento…"); return; }
     send({ t: "join", name, token });
   }, [send]);
 
   useEffect(() => {
     closed.current = false;
     const open = () => {
-      const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+      let sock;
+      try { sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`); }
+      catch { setConn("closed"); retry.current = setTimeout(open, 2000); return; }
       ws.current = sock;
       sock.onopen = () => {
         setConn("open");
@@ -51,7 +66,7 @@ function useGame() {
     return () => { closed.current = true; clearTimeout(retry.current); ws.current?.close(); };
   }, [join]);
 
-  return { s, conn, err, offset, send, join };
+  return { s, conn, err, offset, send, join, setErr };
 }
 
 function useCountdown(deadline, offset) {
@@ -72,7 +87,7 @@ export default function Page() {
     <main>
       <header className="top"><h1>♠ Póker local</h1>{joined && <button className="ghost sm" onClick={() => confirm("¿Abandonar la mesa?") && g.send({ t: "leave" })}>Salir</button>}</header>
       {g.err && <div className="toast">{g.err}</div>}
-      {!s ? <Center>{g.conn === "open" ? "Cargando…" : "Conectando con la mesa…"}</Center>
+      {!s ? <Connecting g={g} />
         : !joined ? (s.phase === "lobby" ? <Join g={g} /> : <Spectate g={g} />)
         : s.phase === "lobby" ? <Lobby g={g} /> : <Game g={g} />}
       {g.conn === "closed" && <div className="offline">Sin conexión. Reintentando…</div>}
@@ -82,16 +97,37 @@ export default function Page() {
 
 const Center = ({ children }) => <div className="center">{children}</div>;
 
+function Connecting({ g }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t); }, []);
+  return (
+    <Center>
+      <p>{g.conn === "open" ? "Cargando…" : "Conectando con la mesa…"}</p>
+      {slow && (
+        <div className="help">
+          <b>No se logra conectar.</b>
+          <ul>
+            <li>Verifica que estés en el <b>mismo Wi‑Fi</b> (o en el punto de acceso) que quien tiene el servidor.</li>
+            <li>La dirección debe ser la que muestra la consola, por ejemplo <code>http://192.168.43.1:3000</code>.</li>
+            <li>Si el Wi‑Fi tiene "aislamiento de clientes", no funcionará: usa un punto de acceso del teléfono.</li>
+          </ul>
+          <button className="ghost sm" onClick={() => location.reload()}>Reintentar</button>
+        </div>
+      )}
+    </Center>
+  );
+}
+
 function Join({ g }) {
   const [name, setName] = useState("");
   useEffect(() => setName(localStorage.getItem("poker-name") || ""), []);
-  const go = () => name.trim() && g.join(name.trim());
+  const go = () => { if (!name.trim()) return g.setErr?.("Escribe tu nombre"); g.join(name.trim()); };
   return (
     <div className="panel">
       <h2>Siéntate a la mesa</h2>
       <p className="mut">Texas Hold'em con fichas de juego. {g.s.players.length}/{g.s.max} jugadores en la sala.</p>
       <input value={name} maxLength={16} placeholder="Tu nombre" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} autoFocus />
-      <button onClick={go}>Entrar</button>
+      <button onClick={go} disabled={g.conn !== "open"}>{g.conn === "open" ? "Entrar" : "Conectando…"}</button>
     </div>
   );
 }
@@ -134,7 +170,7 @@ function Lobby({ g }) {
         {ips.length > 1 && <select value={base} onChange={(e) => setBase(e.target.value)}>{ips.map((ip) => <option key={ip} value={`http://${ip}:${port}`}>{ip}</option>)}</select>}
         {isLocal && <p className="warn-t">Esa dirección solo funciona en este dispositivo. Escribe aquí la IP de tu red:</p>}
         <input className="urlin" value={base} onChange={(e) => setBase(e.target.value.trim())} placeholder="http://192.168.43.1:3000" inputMode="url" />
-        <button className="ghost sm" onClick={() => navigator.clipboard?.writeText(base).then(() => alert("Enlace copiado"), () => {})}>Copiar enlace</button>
+        <button className="ghost sm" onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(base).then(() => alert("Enlace copiado"), () => prompt("Copia el enlace:", base)) : prompt("Copia el enlace:", base))}>Copiar enlace</button>
       </div>
     </>
   );

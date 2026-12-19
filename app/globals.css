@@ -59,3 +59,4 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .mychips{text-align:center;font-size:.9rem;color:var(--mut);margin-bottom:8px}.mychips b{color:var(--acc)}
 .invite select,.urlin{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0a2f23;color:var(--ink);margin:6px 0}
 .urlin{font-size:.9rem}.warn-t{color:var(--acc);font-size:.85rem;margin:6px 0 0}
+.help{text-align:left;background:var(--felt2);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:14px;font-size:.9rem}.help ul{padding-left:1.1em}.help code{color:var(--acc)}
