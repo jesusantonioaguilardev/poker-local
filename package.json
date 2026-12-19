@@ -5,7 +5,7 @@
   "description": "Texas Hold'em multijugador para red local (Next.js + WebSocket)",
   "scripts": {
     "dev": "node server.js",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "NODE_ENV=production node server.js",
     "test": "node tests/engine.test.js"
   },
