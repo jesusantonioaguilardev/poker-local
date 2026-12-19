@@ -102,19 +102,22 @@ function Spectate({ g }) {
 
 function Lobby({ g }) {
   const { s } = g;
-  const [url, setUrl] = useState(""), [qr, setQr] = useState("");
+  const [base, setBase] = useState(""), [ips, setIps] = useState([]), [port, setPort] = useState(3000), [qr, setQr] = useState("");
   useEffect(() => {
     (async () => {
-      let base = location.origin;
-      if (/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
-        try { const i = await (await fetch("/api/info")).json(); if (i.ips[0]) base = `http://${i.ips[0]}:${i.port}`; } catch {}
-      }
-      setUrl(base);
-      const load = () => { try { const q = window.qrcode(0, "M"); q.addData(base); q.make(); setQr(q.createDataURL(6, 2)); } catch {} };
-      if (window.qrcode) load(); else { const sc = document.createElement("script"); sc.src = "/qrcode.js"; sc.onload = load; document.body.appendChild(sc); }
+      const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+      if (!local) { setBase(location.origin); return; }
+      try { const i = await (await fetch("/api/info")).json(); setIps(i.ips); setPort(i.port); setBase(i.ips[0] ? `http://${i.ips[0]}:${i.port}` : location.origin); } catch { setBase(location.origin); }
     })();
   }, []);
+  useEffect(() => {
+    if (!base) return;
+    const make = () => { try { const q = window.qrcode(0, "M"); q.addData(base); q.make(); setQr(q.createDataURL(6, 2)); } catch { setQr(""); } };
+    if (window.qrcode) return make();
+    const sc = document.createElement("script"); sc.src = "/qrcode.js"; sc.onload = make; document.body.appendChild(sc);
+  }, [base]);
   const host = s.me === s.hostId, n = s.players.length, ready = n >= s.min;
+  const isLocal = /localhost|127\./.test(base);
   return (
     <>
       <div className="panel">
@@ -124,10 +127,14 @@ function Lobby({ g }) {
           : <p className="mut">Esperando a que el anfitrión empiece (mínimo {s.min} jugadores)…</p>}
       </div>
       <div className="panel invite">
-        <h3>Invita a los demás</h3>
-        <p className="mut">Que se conecten a tu misma red Wi‑Fi y escaneen o abran:</p>
-        {qr && <img src={qr} alt="QR" width="170" height="170" />}
-        <div className="url">{url}</div>
+        <h3>📱 Escanea para unirte</h3>
+        <p className="mut">Los demás deben estar en la misma red Wi‑Fi (o conectados a tu punto de acceso).</p>
+        {qr && <img src={qr} alt="Código QR para unirse" width="200" height="200" />}
+        <div className="url">{base}</div>
+        {ips.length > 1 && <select value={base} onChange={(e) => setBase(e.target.value)}>{ips.map((ip) => <option key={ip} value={`http://${ip}:${port}`}>{ip}</option>)}</select>}
+        {isLocal && <p className="warn-t">Esa dirección solo funciona en este dispositivo. Escribe aquí la IP de tu red:</p>}
+        <input className="urlin" value={base} onChange={(e) => setBase(e.target.value.trim())} placeholder="http://192.168.43.1:3000" inputMode="url" />
+        <button className="ghost sm" onClick={() => navigator.clipboard?.writeText(base).then(() => alert("Enlace copiado"), () => {})}>Copiar enlace</button>
       </div>
     </>
   );

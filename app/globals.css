@@ -57,3 +57,5 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   .seat{min-width:64px;max-width:86px;font-size:.72rem}
 }
 .mychips{text-align:center;font-size:.9rem;color:var(--mut);margin-bottom:8px}.mychips b{color:var(--acc)}
+.invite select,.urlin{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0a2f23;color:var(--ink);margin:6px 0}
+.urlin{font-size:.9rem}.warn-t{color:var(--acc);font-size:.85rem;margin:6px 0 0}
